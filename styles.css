@@ -304,3 +304,8 @@ html[dir="rtl"] .f select { background-position: left 4px center; }
 .doc .upd { color: var(--ink-soft); font-size: 15px; margin: 10px 0 28px; }
 .doc ul { list-style: disc; padding-inline-start: 22px; }
 .doc a { text-underline-offset: 3px; }
+
+/* hold 3, he/ar on wide screens: the headline sits right of the cherry cluster, so it is a little smaller and lower, clear of the fruit */
+@media (min-aspect-ratio: 1/1) {
+  html[dir="rtl"] .stxt[data-k="3"] { --fs-hl: clamp(36px, 5vw, 88px); bottom: -4vh; }
+}
