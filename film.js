@@ -36,23 +36,25 @@
       active++;
       load(q.k, q.c, q.f).then(() => {
         active--; if (g !== gen) return;
-        if (q.c === "k1" && q.k === kind) { k1Done++; progress(); }
+        if (q.c === "k1" && q.k === kind && key3(q.f)) { k1Done++; progress(); }
         lastKey = ""; pump();
       });
     }
   }
   function progress() {
-    const p = Math.min(100, Math.round((k1Done / N) * 100));
+    const p = Math.min(100, Math.round((k1Done / K3) * 100));
     ldN.textContent = pad(p); ldBar.style.width = p + "%";
     if (p >= 100 && p2kind !== kind) {
       p2kind = kind; loader.classList.add("done");
       (window.requestIdleCallback || ((fn) => setTimeout(fn, 200)))(() => phase2(), { timeout: 1200 });
     }
   }
+  // the loader counts every 3rd frame of k1 (enough to scrub smoothly); the frames between follow straight after
+  const key3 = (f) => f % 3 === 1 || f === N, K3 = Array.from({ length: N }, (_, i) => i + 1).filter(key3).length;
   function phase1() {
-    gen++; queue = []; k1Done = 0;
-    for (let f = 1; f <= N; f++) { if (store[kind].k1[f]) k1Done++; else queue.push({ k: kind, c: "k1", f }); }
-    progress(); pump();
+    gen++; queue = []; k1Done = 0; const fill = [];
+    for (let f = 1; f <= N; f++) { if (store[kind].k1[f]) { if (key3(f)) k1Done++; } else (key3(f) ? queue : fill).push({ k: kind, c: "k1", f }); }
+    queue.push(...fill); progress(); pump();
   }
   function phase2() {
     loadStills();
