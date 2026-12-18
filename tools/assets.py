@@ -40,19 +40,33 @@ def still(n):
         og = im.resize((1200, 675), Image.LANCZOS).crop((0, 22, 1200, 652)); og.save('img/og.jpg', quality=86)
     return n
 
+# Frames are packed into sprite atlases of PER frames (COLS x ROWS) so the film needs ~32 requests, not 242
+# (GitHub Pages answers bursts of hundreds of small files with transient 503s). The page draws each frame by its source rect.
+PER, COLS = 8, 4
+
+def save_atlas(frames, path, q):
+    w, h = frames[0].size; rows = (len(frames) + COLS - 1) // COLS
+    at = Image.new('RGB', (w * COLS, h * rows))
+    for j, fr in enumerate(frames): at.paste(fr, ((j % COLS) * w, (j // COLS) * h))
+    at.save(path, quality=q, method=4)
+
 def clip(k):
     cap = cv2.VideoCapture(A + k + '.mp4'); n = int(cap.get(7)); a, b = PHONE[CLIPS[k][0]], PHONE[CLIPS[k][1]]; i = 0
+    D, M = [], []
     while True:
         ok, fr = cap.read()
         if not ok: break
         i += 1
         im = Image.fromarray(cv2.cvtColor(fr, cv2.COLOR_BGR2RGB))
-        im.filter(ImageFilter.UnsharpMask(1.2, 40, 2)).save(f'film/d/{k}_{i:03d}.webp', quality=82, method=4)
+        D.append(im.filter(ImageFilter.UnsharpMask(1.2, 40, 2)))
         t = (i - 1) / max(1, n - 1); t = t * t * (3 - 2 * t); p = [a[j] + (b[j] - a[j]) * t for j in range(3)]
-        compose(im, *p, 608, 1080).filter(ImageFilter.UnsharpMask(1, 40, 2)).save(f'film/m/{k}_{i:03d}.webp', quality=80, method=4)
+        M.append(compose(im, *p, 608, 1080).filter(ImageFilter.UnsharpMask(1, 40, 2)))
+    for x in range(0, i, PER):
+        save_atlas(D[x:x + PER], f'film/d/{k}_a{x // PER:02d}.webp', 82)
+        save_atlas(M[x:x + PER], f'film/m/{k}_a{x // PER:02d}.webp', 80)
     return k, i
 
 if __name__ == '__main__':
     with ProcessPoolExecutor(6) as ex:
-        print(list(ex.map(still, sys.argv[1:] or ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'])))
-        print(list(ex.map(clip, ['k1', 'k2'])))
+        print(list(ex.map(still, [a for a in sys.argv[1:] if a != 'clips'] or (['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'] if not sys.argv[1:] else []))))
+        if not sys.argv[1:] or 'clips' in sys.argv: print(list(ex.map(clip, ['k1', 'k2'])))
