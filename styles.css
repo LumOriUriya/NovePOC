@@ -125,6 +125,13 @@ html[dir="rtl"] .ring { transform: translate(-50%, -50%); }
 .scrim { position: absolute; inset-block-end: 0; inset-inline-start: 0; width: 72%; height: 66%; background: radial-gradient(ellipse 100% 100% at 0% 100%, rgba(13, 9, 6, .84) 0%, rgba(13, 9, 6, .6) 36%, rgba(13, 9, 6, 0) 72%); pointer-events: none; transition: opacity .3s var(--ease); }
 html[dir="rtl"] .scrim { background: radial-gradient(ellipse 100% 100% at 100% 100%, rgba(13, 9, 6, .84) 0%, rgba(13, 9, 6, .6) 36%, rgba(13, 9, 6, 0) 72%); }
 .stage.moving .scrim { opacity: 0; }
+/* hold 2: the crema is bright gold, so its text-side gradient is deeper (still local: bottom inline-start only) */
+.stage[data-hold="2"] .scrim { width: 80%; height: 74%; background: radial-gradient(ellipse 100% 100% at 0% 100%, rgba(13, 9, 6, .92) 0%, rgba(13, 9, 6, .78) 40%, rgba(13, 9, 6, 0) 76%); }
+html[dir="rtl"] .stage[data-hold="2"] .scrim { background: radial-gradient(ellipse 100% 100% at 100% 100%, rgba(13, 9, 6, .92) 0%, rgba(13, 9, 6, .78) 40%, rgba(13, 9, 6, 0) 76%); }
+@media (max-aspect-ratio: 1/1) {
+  .stage[data-hold="2"] .scrim, html[dir="rtl"] .stage[data-hold="2"] .scrim { width: 100%; height: 56%; background: linear-gradient(to top, rgba(13, 9, 6, .94) 0%, rgba(13, 9, 6, .8) 48%, rgba(13, 9, 6, 0) 100%); }
+}
+
 .texts { position: absolute; inset-inline-start: var(--side); inset-block-end: 10vh; width: min(54vw, 860px); }
 .stxt { position: absolute; inset-inline-start: 0; bottom: 0; width: 100%; color: var(--ivory); opacity: 0; transform: translateY(8px); visibility: hidden; transition: opacity .3s var(--ease), transform .3s var(--ease), visibility 0s .3s; }
 .stxt[data-k="1"] { width: min(34vw, 560px); }

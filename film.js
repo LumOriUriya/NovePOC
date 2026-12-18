@@ -11,56 +11,72 @@
   const N = F.frames, dir = I.rtl ? -1 : 1;
   const portrait = matchMedia("(max-aspect-ratio: 1/1)");
   let kind = portrait.matches ? "m" : "d";
-  // frames live in sprite atlases: 8 frames per webp (4 x 2), so a clip is 16 requests (GitHub Pages 503s on bursts of tiny files)
-  const PER = 8, COLS = 4, NA = Math.ceil(N / PER), FW = { d: 1920, m: 608 }, FH = 1080;
-  const store = { d: { k1: [], k2: [] }, m: { k1: [], k2: [] } }; // store[kind][clip][atlas] = decoded Image
+  // frames live in sprite atlases: 8 frames per webp (4 x 2), so a clip is 16 requests (GitHub Pages 503s on bursts of tiny files).
+  // The atlases are fetched as compressed blobs and decoded off the main thread (createImageBitmap) only near the playhead,
+  // so scrubbing never waits on a 16-megapixel decode and memory stays bounded.
+  const PER = 8, COLS = 4, NA = Math.ceil(N / PER), FW = { d: 1920, m: 608 }, FH = 1080, WIN = 2;
+  const blobs = { d: { k1: [], k2: [] }, m: { k1: [], k2: [] } };   // compressed atlas files
+  const bmps = { d: { k1: [], k2: [] }, m: { k1: [], k2: [] } };    // decoded atlases (ImageBitmap), or "busy"
   const pad = (n) => String(n).padStart(3, "0");
   const url = (k, c, a) => `film/${k}/${c}_a${String(a).padStart(2, "0")}.webp`;
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
   const ss = (t) => { t = clamp(t); return t * t * (3 - 2 * t); };
   const lerp = (a, b, t) => a + (b - a) * t;
 
-  // ---------- loading: k1 first (with the 0-100 loader), then the stills and k2 in idle time ----------
+  // ---------- loading: the stills and k1 first (with the 0-100 loader), then k2 ----------
   const ldN = document.getElementById("ldN"), ldBar = document.getElementById("ldBar"), loader = document.getElementById("loader");
   let queue = [], active = 0, gen = 0, k1Done = 0, p2kind = "";
-  function load(k, c, a, tries = 0) {
-    return new Promise((res) => {
-      const im = new Image(); im.decoding = "async"; im.src = url(k, c, a) + (tries ? "?r=" + tries : "");
-      const ok = () => { store[k][c][a] = im; res(true); };
-      const fail = () => (tries < 3 ? setTimeout(() => load(k, c, a, tries + 1).then(res), 600 * (tries + 1)) : res(false)); // a transient error gets retried
-      im.decode ? im.decode().then(ok, () => (im.complete && im.naturalWidth ? ok() : fail())) : (im.onload = ok, im.onerror = fail);
-    });
+  async function fetchAtlas(k, c, a) {
+    for (let t = 0; t < 4; t++) {
+      try { const r = await fetch(url(k, c, a), { cache: "force-cache" }); if (r.ok) return await r.blob(); } catch (e) {}
+      await new Promise((r) => setTimeout(r, 600 * (t + 1))); // a transient error gets retried
+    }
+    return null;
   }
   function pump() {
     const g = gen;
     while (active < 3 && queue.length) {
       const q = queue.shift();
-      if (store[q.k][q.c][q.a]) continue;
+      if (blobs[q.k][q.c][q.a]) continue;
       active++;
-      load(q.k, q.c, q.a).then(() => {
-        active--; if (g !== gen) return;
+      fetchAtlas(q.k, q.c, q.a).then((bl) => {
+        active--; if (g !== gen && q.k !== kind) return;
+        if (bl) blobs[q.k][q.c][q.a] = bl;
         if (q.c === "k1" && q.k === kind) { k1Done++; progress(); }
-        lastKey = ""; pump();
+        want(); pump();
       });
     }
   }
   function progress() {
     const p = Math.min(100, Math.round((k1Done / NA) * 100));
     ldN.textContent = pad(p); ldBar.style.width = p + "%";
-    if (p >= 100 && p2kind !== kind) {
-      p2kind = kind; loader.classList.add("done");
-      (window.requestIdleCallback || ((fn) => setTimeout(fn, 200)))(() => phase2(), { timeout: 1200 });
-    }
+    if (p >= 100 && p2kind !== kind) { p2kind = kind; loader.classList.add("done"); phase2(); }
   }
   function phase1() {
     gen++; queue = []; k1Done = 0;
-    for (let a = 0; a < NA; a++) { if (store[kind].k1[a]) k1Done++; else queue.push({ k: kind, c: "k1", a }); }
+    loadStills();
+    for (let a = 0; a < NA; a++) { if (blobs[kind].k1[a]) k1Done++; else queue.push({ k: kind, c: "k1", a }); }
     progress(); pump();
   }
   function phase2() {
-    loadStills();
-    for (let a = 0; a < NA; a++) if (!store[kind].k2[a]) queue.push({ k: kind, c: "k2", a });
+    for (let a = 0; a < NA; a++) if (!blobs[kind].k2[a]) queue.push({ k: kind, c: "k2", a });
     pump();
+  }
+  // decode the atlases around the playhead (at most ~6 at a time); release the rest
+  let head = { c: "k1", f: 1 };
+  function want() {
+    const keep = new Set(), ac = (head.f - 1) / PER | 0;
+    for (let a = ac - WIN; a <= ac + WIN; a++) if (a >= 0 && a < NA) keep.add(head.c + a);
+    if (head.c === "k1" && ac >= NA - 3) keep.add("k2" + 0); // the roast is next after the dark cut
+    for (const c of ["k1", "k2"]) for (let a = 0; a < NA; a++) {
+      const B = bmps[kind][c];
+      if (keep.has(c + a)) {
+        if (!B[a] && blobs[kind][c][a]) {
+          B[a] = "busy"; const k = kind;
+          createImageBitmap(blobs[k][c][a]).then((bm) => { if (bmps[k][c][a] === "busy") { bmps[k][c][a] = bm; lastKey = ""; } else bm.close(); }, () => (bmps[k][c][a] = null));
+        }
+      } else if (B[a]) { if (B[a] !== "busy") B[a].close(); B[a] = null; }
+    }
   }
 
   // ---------- the 4K stills (c1 is in the HTML for LCP; c2-c5 are set once k1 has loaded) ----------
@@ -72,6 +88,8 @@
       const n = i + 1, im = p.querySelector("img");
       im.srcset = kind === "m" ? `img/c${n}-m720.webp 720w, img/c${n}-m1215.webp 1215w` : `img/c${n}-1920.webp 1920w, img/c${n}-3840.webp 3840w`;
       im.src = kind === "m" ? `img/c${n}-m1215.webp` : `img/c${n}-1920.webp`;
+      // decode now, not on first paint (an invisible image is otherwise decoded only when the iris or the hold reveals it)
+      p.dataset.ready = "0"; (im.decode ? im.decode() : Promise.resolve()).then(() => (p.dataset.ready = "1"), () => {});
     });
     placeBox();
   }
@@ -102,21 +120,23 @@
     ctx.fillStyle = "#0D0906"; ctx.fillRect(0, 0, cv.width, cv.height);
     lastKey = ""; placeBox(); layout();
   }
-  // the frame itself if its atlas is in, else the nearest frame whose atlas is
+  // the frame itself if its atlas is decoded, else the nearest frame whose atlas is
+  const ready = (c, a) => { const b = bmps[kind][c][a]; return b && b !== "busy"; };
   function nearest(c, f) {
-    const A = store[kind][c], at = (x) => A[(x - 1) / PER | 0];
-    for (let d = 0; d < N; d++) { if (f - d >= 1 && at(f - d)) return f - d; if (f + d <= N && at(f + d)) return f + d; }
+    for (let d = 0; d < N; d++) { if (f - d >= 1 && ready(c, (f - d - 1) / PER | 0)) return f - d; if (f + d <= N && ready(c, (f + d - 1) / PER | 0)) return f + d; }
     return 0;
   }
   function draw(c, f) {
+    if (head.c !== c || ((head.f - 1) / PER | 0) !== ((f - 1) / PER | 0)) { head = { c, f }; want(); } else head.f = f;
     const ff = nearest(c, f); if (!ff) return;
     const key = kind + c + ff + "_" + vw + "x" + vh;
     if (key === lastKey) return;
-    lastKey = key;
-    const im = store[kind][c][(ff - 1) / PER | 0], j = (ff - 1) % PER, fw = FW[kind];
+    lastKey = key; drawn = c + ":" + ff;
+    const im = bmps[kind][c][(ff - 1) / PER | 0], j = (ff - 1) % PER, fw = FW[kind];
     ctx.fillStyle = "#0D0906"; ctx.fillRect(0, 0, cv.width, cv.height);
     ctx.drawImage(im, (j % COLS) * fw, (j / COLS | 0) * FH, fw, FH, box.x * dpr, box.y * dpr, box.w * dpr, box.h * dpr);
   }
+  let drawn = "";
 
   // ---------- timeline ----------
   let segs = [], total = 1, top0 = 0;
@@ -182,6 +202,7 @@
       setOn(stills, on); setOn(texts, new Set([txt]));
       stats.classList.toggle("on", txt === 1);
       stage.classList.toggle("moving", !txt);
+      stage.dataset.hold = txt;
     }
     html.classList.toggle("chrome-light", light);
     dark.style.opacity = d.toFixed(3);
@@ -236,7 +257,7 @@
   function frame() {
     if (!running) return;
     const target = window.scrollY - top0;
-    if (sy < 0) sy = target;
+    if (sy < 0 || Math.abs(target - sy) > vh * 1.5) sy = target; // a jump (dot, anchor, End key) lands at once instead of replaying the film
     sy += (target - sy) * 0.24;
     if (Math.abs(target - sy) < 0.5) sy = target;
     render(locate(sy));
@@ -257,7 +278,7 @@
     rt = setTimeout(() => {
       if (html.dataset.motion === "off") return;
       const k = portrait.matches ? "m" : "d";
-      if (k !== kind) { kind = k; lastKey = ""; if (stillsSet) loadStills(); phase1(); }
+      if (k !== kind) { kind = k; lastKey = ""; phase1(); }
       size(); sizeWords(); shown = ""; render(locate(window.scrollY - top0));
     }, 120);
   });
@@ -265,6 +286,6 @@
   if (document.fonts) document.fonts.ready.then(() => { if (html.dataset.motion !== "off") sizeWords(); });
   document.addEventListener("motionchange", () => { if (html.dataset.motion === "off") stop(); else { init(); start(); } });
   // test hook (read-only): where each hold sits, for screenshots
-  window.NOVE_FILM = { segs: () => segs.map((g) => ({ t: g.t, k: g.k, c: g.c, s: g.s + top0, len: g.len })) };
+  window.NOVE_FILM = { segs: () => segs.map((g) => ({ t: g.t, k: g.k, c: g.c, s: g.s + top0, len: g.len })), drawn: () => drawn, stillReady: (k) => stills[k - 1].dataset.ready !== "0" && stills[k - 1].querySelector("img").complete, atlases: () => [blobs[kind].k1.filter(Boolean).length, blobs[kind].k2.filter(Boolean).length] };
   init();
 })();
