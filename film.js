@@ -11,9 +11,11 @@
   const N = F.frames, dir = I.rtl ? -1 : 1;
   const portrait = matchMedia("(max-aspect-ratio: 1/1)");
   let kind = portrait.matches ? "m" : "d";
-  const store = { d: { k1: [], k2: [] }, m: { k1: [], k2: [] } };
+  // frames live in sprite atlases: 8 frames per webp (4 x 2), so a clip is 16 requests (GitHub Pages 503s on bursts of tiny files)
+  const PER = 8, COLS = 4, NA = Math.ceil(N / PER), FW = { d: 1920, m: 608 }, FH = 1080;
+  const store = { d: { k1: [], k2: [] }, m: { k1: [], k2: [] } }; // store[kind][clip][atlas] = decoded Image
   const pad = (n) => String(n).padStart(3, "0");
-  const url = (k, c, f) => `film/${k}/${c}_${pad(f)}.webp`;
+  const url = (k, c, a) => `film/${k}/${c}_a${String(a).padStart(2, "0")}.webp`;
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
   const ss = (t) => { t = clamp(t); return t * t * (3 - 2 * t); };
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -21,47 +23,44 @@
   // ---------- loading: k1 first (with the 0-100 loader), then the stills and k2 in idle time ----------
   const ldN = document.getElementById("ldN"), ldBar = document.getElementById("ldBar"), loader = document.getElementById("loader");
   let queue = [], active = 0, gen = 0, k1Done = 0, p2kind = "";
-  function load(k, c, f) {
+  function load(k, c, a, tries = 0) {
     return new Promise((res) => {
-      const im = new Image(); im.decoding = "async"; im.src = url(k, c, f);
-      const ok = () => { store[k][c][f] = im; res(true); };
-      im.decode ? im.decode().then(ok, () => (im.complete && im.naturalWidth ? ok() : res(false))) : (im.onload = ok, im.onerror = () => res(false));
+      const im = new Image(); im.decoding = "async"; im.src = url(k, c, a) + (tries ? "?r=" + tries : "");
+      const ok = () => { store[k][c][a] = im; res(true); };
+      const fail = () => (tries < 3 ? setTimeout(() => load(k, c, a, tries + 1).then(res), 600 * (tries + 1)) : res(false)); // a transient error gets retried
+      im.decode ? im.decode().then(ok, () => (im.complete && im.naturalWidth ? ok() : fail())) : (im.onload = ok, im.onerror = fail);
     });
   }
   function pump() {
     const g = gen;
-    while (active < 6 && queue.length) {
+    while (active < 3 && queue.length) {
       const q = queue.shift();
-      if (store[q.k][q.c][q.f]) continue;
+      if (store[q.k][q.c][q.a]) continue;
       active++;
-      load(q.k, q.c, q.f).then(() => {
+      load(q.k, q.c, q.a).then(() => {
         active--; if (g !== gen) return;
-        if (q.c === "k1" && q.k === kind && key3(q.f)) { k1Done++; progress(); }
+        if (q.c === "k1" && q.k === kind) { k1Done++; progress(); }
         lastKey = ""; pump();
       });
     }
   }
   function progress() {
-    const p = Math.min(100, Math.round((k1Done / K3) * 100));
+    const p = Math.min(100, Math.round((k1Done / NA) * 100));
     ldN.textContent = pad(p); ldBar.style.width = p + "%";
     if (p >= 100 && p2kind !== kind) {
       p2kind = kind; loader.classList.add("done");
       (window.requestIdleCallback || ((fn) => setTimeout(fn, 200)))(() => phase2(), { timeout: 1200 });
     }
   }
-  // the loader counts every 3rd frame of k1 (enough to scrub smoothly); the frames between follow straight after
-  const key3 = (f) => f % 3 === 1 || f === N, K3 = Array.from({ length: N }, (_, i) => i + 1).filter(key3).length;
   function phase1() {
-    gen++; queue = []; k1Done = 0; const fill = [];
-    for (let f = 1; f <= N; f++) { if (store[kind].k1[f]) { if (key3(f)) k1Done++; } else (key3(f) ? queue : fill).push({ k: kind, c: "k1", f }); }
-    queue.push(...fill); progress(); pump();
+    gen++; queue = []; k1Done = 0;
+    for (let a = 0; a < NA; a++) { if (store[kind].k1[a]) k1Done++; else queue.push({ k: kind, c: "k1", a }); }
+    progress(); pump();
   }
   function phase2() {
     loadStills();
-    const k = kind, first = [], rest = [];
-    // every 6th frame first, so a fast scroll never lands on an empty stretch, then the rest
-    for (let f = 1; f <= N; f++) if (!store[k].k2[f]) (f % 6 === 1 || f === N ? first : rest).push({ k, c: "k2", f });
-    queue.push(...first, ...rest); pump();
+    for (let a = 0; a < NA; a++) if (!store[kind].k2[a]) queue.push({ k: kind, c: "k2", a });
+    pump();
   }
 
   // ---------- the 4K stills (c1 is in the HTML for LCP; c2-c5 are set once k1 has loaded) ----------
@@ -103,18 +102,20 @@
     ctx.fillStyle = "#0D0906"; ctx.fillRect(0, 0, cv.width, cv.height);
     lastKey = ""; placeBox(); layout();
   }
+  // the frame itself if its atlas is in, else the nearest frame whose atlas is
   function nearest(c, f) {
-    const a = store[kind][c];
-    for (let d = 0; d < N; d++) { if (f - d >= 1 && a[f - d]) return [a[f - d], f - d]; if (f + d <= N && a[f + d]) return [a[f + d], f + d]; }
-    return null;
+    const A = store[kind][c], at = (x) => A[(x - 1) / PER | 0];
+    for (let d = 0; d < N; d++) { if (f - d >= 1 && at(f - d)) return f - d; if (f + d <= N && at(f + d)) return f + d; }
+    return 0;
   }
   function draw(c, f) {
-    const hit = nearest(c, f); if (!hit) return;
-    const [im, ff] = hit, key = kind + c + ff + "_" + vw + "x" + vh;
+    const ff = nearest(c, f); if (!ff) return;
+    const key = kind + c + ff + "_" + vw + "x" + vh;
     if (key === lastKey) return;
     lastKey = key;
+    const im = store[kind][c][(ff - 1) / PER | 0], j = (ff - 1) % PER, fw = FW[kind];
     ctx.fillStyle = "#0D0906"; ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.drawImage(im, box.x * dpr, box.y * dpr, box.w * dpr, box.h * dpr);
+    ctx.drawImage(im, (j % COLS) * fw, (j / COLS | 0) * FH, fw, FH, box.x * dpr, box.y * dpr, box.w * dpr, box.h * dpr);
   }
 
   // ---------- timeline ----------
