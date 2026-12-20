@@ -3,6 +3,10 @@
 // Timeline: hold1, k1, hold2, iris, hold3, dim, rise, hold4, k2, hold5. One rAF loop; the canvas redraws only when its frame changes.
 (function () {
   const F = window.FILM, I = window.I18N, html = document.documentElement;
+
+  // reduced motion: the play button on the hero's first frame turns motion on, and the hero film plays
+  const heroPlay = document.querySelector(".hero-play"), motionBtn = document.getElementById("motionBtn");
+  if (heroPlay && motionBtn) heroPlay.addEventListener("click", () => { if (html.dataset.motion === "off") motionBtn.click(); });
   const root = document.getElementById("film"), stage = document.getElementById("stage"), cam = document.getElementById("cam");
   const cv = document.getElementById("frames"), ctx = cv.getContext("2d", { alpha: false });
   const stills = [...root.querySelectorAll(".still")], texts = [...root.querySelectorAll(".stxt")], words = [...root.querySelectorAll(".word")];
@@ -108,12 +112,17 @@
   let holdNow = 0, loopKind = "";
   function loopSrc(all) {
     LOOPS.forEach((k) => {
-      const v = loops[k], u = `film/loop/${kind}/L${k}.mp4?v=3`;
+      // hold 1 is the hero: the whole coffee film (k1 + k2 + the roaster), plays by itself from load, no scroll needed
+      const v = loops[k], u = k === 1 ? `film/loop/hero-${kind}.mp4?v=1` : `film/loop/${kind}/L${k}.mp4?v=3`;
+      if (k === 1) v.poster = `film/loop/hero-${kind}.jpg`;
       if (loopKind !== kind) { v.live = false; v.classList.remove("on"); v.removeAttribute("src"); v.dataset.src = u; }
       if ((k === 1 || all) && !v.getAttribute("src")) { v.preload = "auto"; v.src = v.dataset.src; v.load(); }
     });
     loopKind = kind;
   }
+  // autoplay refused (data saver, low-power mode): the hero film starts on the first touch, click or key
+  const kick = () => { const v = loops[1]; if (holdNow === 1 && running && v && v.paused) { const pr = v.play(); if (pr) pr.catch(() => {}); } };
+  ["pointerdown", "touchstart", "keydown"].forEach((ev) => window.addEventListener(ev, kick, { passive: true }));
   function setHold(k) {
     holdNow = k;
     LOOPS.forEach((j) => {
