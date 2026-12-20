@@ -94,9 +94,9 @@
     placeBox();
   }
 
-  // ---------- living loops: every hold keeps moving while the visitor rests (hold 3 has a CSS push on its still) ----------
-  // L1 is a AI video loop of the c1 still (it starts and ends on c1); L2/L4/L5 are eased ping-pongs of the clip frames that touch the hold.
-  const LOOPS = [1, 2, 4, 5], loops = {};
+  // ---------- living loops: every hold keeps moving while the visitor rests ----------
+  // L1-L5 are AI video loops of each hold's 4K still (each starts and ends on its still, so the fade in never jumps).
+  const LOOPS = [1, 2, 3, 4, 5], loops = {};
   LOOPS.forEach((k) => {
     const v = document.createElement("video");
     v.className = "loop"; v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true;
@@ -108,7 +108,7 @@
   let holdNow = 0, loopKind = "";
   function loopSrc(all) {
     LOOPS.forEach((k) => {
-      const v = loops[k], u = `film/loop/${kind}/L${k}.mp4?v=1`;
+      const v = loops[k], u = `film/loop/${kind}/L${k}.mp4?v=2`;
       if (loopKind !== kind) { v.live = false; v.classList.remove("on"); v.removeAttribute("src"); v.dataset.src = u; }
       if ((k === 1 || all) && !v.getAttribute("src")) { v.preload = "auto"; v.src = v.dataset.src; v.load(); }
     });
@@ -217,6 +217,15 @@
       els.forEach((el) => (el.style.fontSize = ""));
       const k = Math.min(1, ...els.map((el) => el.clientWidth / Math.max(1, el.scrollWidth)));
       if (k < 1) els.forEach((el) => (el.style.fontSize = (parseFloat(getComputedStyle(el).fontSize) * k * 0.97).toFixed(1) + "px"));
+    });
+    // phones: the outline word always sits fully above its own headline (short screens pushed ROAST onto the text)
+    words.forEach((w) => {
+      w.style.top = "";
+      if (!portrait.matches) return;
+      const p = root.querySelector(`.stxt[data-k="${w.dataset.k}"]`); if (!p) return;
+      const box = w.parentElement.getBoundingClientRect(), wh = w.offsetHeight;
+      const ceil = p.getBoundingClientRect().top - box.top - 8 - wh * 0.5 - 18;   // word centre must stay above this
+      if (parseFloat(getComputedStyle(w).top) > ceil) w.style.top = Math.max(wh * 0.5 + 64, ceil).toFixed(1) + "px";
     });
   }
 
