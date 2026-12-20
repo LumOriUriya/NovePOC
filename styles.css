@@ -106,6 +106,12 @@ select.lang option { color: var(--ink); background: #fff; }
 .still.on { opacity: 1; }
 .still.instant { transition: none; }
 .still[data-k="3"] { z-index: 1; }
+/* living holds: the loop video fades in over its still once it is playing; hold 3 (no clip) breathes with a slow push */
+.loop { position: absolute; opacity: 0; transition: opacity .45s ease-out; pointer-events: none; object-fit: cover; display: block; }
+.loop.on { opacity: 1; }
+.still[data-k="3"] ~ .loop { z-index: 1; }
+html:not([data-motion="off"]) .still[data-k="3"].on img { animation: nove-breathe 9s ease-in-out infinite alternate; transform-origin: 62% 50%; }
+@keyframes nove-breathe { from { transform: scale(1); } to { transform: scale(1.06) translateX(-0.6%); } }
 .ring { position: absolute; z-index: 2; border: 2px solid rgba(200, 145, 63, .6); border-radius: 50%; transform: translate(-50%, -50%); opacity: 0; pointer-events: none; }
 html[dir="rtl"] .ring { transform: translate(-50%, -50%); }
 /* where the desktop camera shifts the picture, its edge melts into roast black (local, at the edge only) */

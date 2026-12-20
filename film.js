@@ -14,7 +14,7 @@
   // frames live in sprite atlases: 8 frames per webp (4 x 2), so a clip is 16 requests (GitHub Pages 503s on bursts of tiny files).
   // The atlases are fetched as compressed blobs and decoded off the main thread (createImageBitmap) only near the playhead,
   // so scrubbing never waits on a 16-megapixel decode and memory stays bounded.
-  const PER = 8, COLS = 4, NA = Math.ceil(N / PER), FW = { d: 1920, m: 608 }, FH = 1080, WIN = 2;
+  const PER = 8, COLS = 4, NA = Math.ceil(N / PER), FW = { d: 1920, m: 608 }, FH = 1080, WIN = 3;
   const blobs = { d: { k1: [], k2: [] }, m: { k1: [], k2: [] } };   // compressed atlas files
   const bmps = { d: { k1: [], k2: [] }, m: { k1: [], k2: [] } };    // decoded atlases (ImageBitmap), or "busy"
   const pad = (n) => String(n).padStart(3, "0");
@@ -94,12 +94,48 @@
     placeBox();
   }
 
+  // ---------- living loops: every hold keeps moving while the visitor rests (hold 3 has a CSS push on its still) ----------
+  // L1 is a AI video loop of the c1 still (it starts and ends on c1); L2/L4/L5 are eased ping-pongs of the clip frames that touch the hold.
+  const LOOPS = [1, 2, 4, 5], loops = {};
+  LOOPS.forEach((k) => {
+    const v = document.createElement("video");
+    v.className = "loop"; v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true;
+    v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); v.setAttribute("aria-hidden", "true"); v.tabIndex = -1;
+    v.preload = k === 1 ? "auto" : "none"; v.dataset.k = k; v.live = false;
+    v.addEventListener("playing", () => { v.live = true; if (holdNow === k) v.classList.add("on"); });
+    stills[k - 1].after(v); loops[k] = v;
+  });
+  let holdNow = 0, loopKind = "";
+  function loopSrc(all) {
+    LOOPS.forEach((k) => {
+      const v = loops[k], u = `film/loop/${kind}/L${k}.mp4?v=1`;
+      if (loopKind !== kind) { v.live = false; v.classList.remove("on"); v.removeAttribute("src"); v.dataset.src = u; }
+      if ((k === 1 || all) && !v.getAttribute("src")) { v.preload = "auto"; v.src = v.dataset.src; v.load(); }
+    });
+    loopKind = kind;
+  }
+  function setHold(k) {
+    holdNow = k;
+    LOOPS.forEach((j) => {
+      const v = loops[j];
+      if (j === k && running) {
+        if (!v.getAttribute("src")) { v.preload = "auto"; v.src = v.dataset.src; }
+        const pr = v.play(); if (pr) pr.catch(() => {});
+        if (v.live && !v.paused) v.classList.add("on");
+      } else {
+        v.classList.remove("on");
+        clearTimeout(v.pt); v.pt = setTimeout(() => { if (holdNow !== j || !running) v.pause(); }, 600);
+      }
+    });
+  }
+
   // ---------- the picture box: 16:9 cover (desktop) or 9:16 cover (phone); stills and frames share it ----------
   let vw = 0, vh = 0, dpr = 1, box = { x: 0, y: 0, w: 1, h: 1 }, lastKey = "";
   function placeBox() {
     const ar = kind === "m" ? 9 / 16 : 16 / 9;
     const w = Math.max(vw, vh * ar), h = w / ar;
     box = { x: (vw - w) / 2, y: (vh - h) / 2, w, h };
+    LOOPS.forEach((k) => Object.assign(loops[k].style, { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" }));
     stills.forEach((p) => {
       Object.assign(p.style, { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" });
       p.querySelector("img").sizes = Math.round(box.w) + "px";
@@ -203,6 +239,7 @@
       stats.classList.toggle("on", txt === 1);
       stage.classList.toggle("moving", !txt);
       stage.dataset.hold = txt;
+      setHold(txt);
     }
     html.classList.toggle("chrome-light", light);
     dark.style.opacity = d.toFixed(3);
@@ -254,22 +291,23 @@
     dotBtns.forEach((b, i) => (i + 1 === act ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current")));
   }
 
-  function frame() {
+  let tPrev = 0;
+  function frame(now) {
     if (!running) return;
-    const target = window.scrollY - top0;
+    const target = window.scrollY - top0, dt = Math.min(0.1, tPrev ? (now - tPrev) / 1000 : 1 / 60); tPrev = now;
     if (sy < 0 || Math.abs(target - sy) > vh * 1.5) sy = target; // a jump (dot, anchor, End key) lands at once instead of replaying the film
-    sy += (target - sy) * 0.24;
+    sy += (target - sy) * (1 - Math.exp(-dt / 0.12)); // time-based glide: a wheel notch becomes a short ease, at any frame rate
     if (Math.abs(target - sy) < 0.5) sy = target;
     render(locate(sy));
     requestAnimationFrame(frame);
   }
-  function start() { if (running || html.dataset.motion === "off") return; running = true; sy = -1; requestAnimationFrame(frame); }
-  function stop() { running = false; }
+  function start() { if (running || html.dataset.motion === "off") return; running = true; sy = -1; tPrev = 0; shown = ""; requestAnimationFrame(frame); }
+  function stop() { running = false; LOOPS.forEach((k) => { loops[k].pause(); loops[k].classList.remove("on"); }); }
   new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? start() : stop())), { rootMargin: "200px 0px" }).observe(root);
 
   function init() {
     if (html.dataset.motion === "off") return;
-    size(); sizeWords(); phase1();
+    loopSrc(false); size(); sizeWords(); phase1();
     render(locate(window.scrollY - top0));
   }
   let rt;
@@ -278,14 +316,14 @@
     rt = setTimeout(() => {
       if (html.dataset.motion === "off") return;
       const k = portrait.matches ? "m" : "d";
-      if (k !== kind) { kind = k; lastKey = ""; phase1(); }
+      if (k !== kind) { kind = k; lastKey = ""; loopSrc(document.readyState === "complete"); phase1(); }
       size(); sizeWords(); shown = ""; render(locate(window.scrollY - top0));
     }, 120);
   });
-  window.addEventListener("load", () => { if (html.dataset.motion !== "off") { layout(); } });
+  window.addEventListener("load", () => { if (html.dataset.motion !== "off") { layout(); setTimeout(() => loopSrc(true), 300); } });
   if (document.fonts) document.fonts.ready.then(() => { if (html.dataset.motion !== "off") sizeWords(); });
   document.addEventListener("motionchange", () => { if (html.dataset.motion === "off") stop(); else { init(); start(); } });
   // test hook (read-only): where each hold sits, for screenshots
-  window.NOVE_FILM = { segs: () => segs.map((g) => ({ t: g.t, k: g.k, c: g.c, s: g.s + top0, len: g.len })), drawn: () => drawn, stillReady: (k) => stills[k - 1].dataset.ready !== "0" && stills[k - 1].querySelector("img").complete, atlases: () => [blobs[kind].k1.filter(Boolean).length, blobs[kind].k2.filter(Boolean).length] };
+  window.NOVE_FILM = { segs: () => segs.map((g) => ({ t: g.t, k: g.k, c: g.c, s: g.s + top0, len: g.len })), drawn: () => drawn, loop: (k) => { const v = loops[k]; return v ? { on: v.classList.contains("on"), t: v.currentTime, paused: v.paused, live: v.live } : null; }, stillReady: (k) => stills[k - 1].dataset.ready !== "0" && stills[k - 1].querySelector("img").complete, atlases: () => [blobs[kind].k1.filter(Boolean).length, blobs[kind].k2.filter(Boolean).length] };
   init();
 })();

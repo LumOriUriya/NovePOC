@@ -40,7 +40,7 @@ window.BEANS = [
 window.FILM = {
   frames: 121,
   vh: { d: 760, m: 660 },
-  hold: { d: 60, m: 50 }, iris: 60, dim: 25, rise: 25,
+  hold: { d: 34, m: 30 }, iris: 60, dim: 25, rise: 25,
   cam: { 1: [1, 0.12], 2: [1, 0], 3: [1, 0], 4: [1, 0], 5: [1, 0.1] },
   dive: 1.35,             // k1: canvas scale peak, centred on the cup
   spiral: { d: [0.52, 0.5], m: [0.5, 0.5] }, // iris centre on c2 (share of the picture box)
