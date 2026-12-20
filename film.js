@@ -108,7 +108,7 @@
   let holdNow = 0, loopKind = "";
   function loopSrc(all) {
     LOOPS.forEach((k) => {
-      const v = loops[k], u = `film/loop/${kind}/L${k}.mp4?v=2`;
+      const v = loops[k], u = `film/loop/${kind}/L${k}.mp4?v=3`;
       if (loopKind !== kind) { v.live = false; v.classList.remove("on"); v.removeAttribute("src"); v.dataset.src = u; }
       if ((k === 1 || all) && !v.getAttribute("src")) { v.preload = "auto"; v.src = v.dataset.src; v.load(); }
     });
