@@ -32,19 +32,3 @@ window.BEANS = [
   { slug: "guatemala", sort: 3, available: true, price: 60, altitude: 1600, origin: L("Guatemala", "גואטמלה", "Гватемала", "غواتيمالا"), farm: L("Ceiba Dos", "סייבה דוס", "Сейба Дос", "سيبا دوس"), notes: L("Toffee, orange", "טופי, תפוז", "Тоффи, апельсин", "توفي، برتقال") },
 ];
 
-// Scroll film. Clips: 121 frames each (24 fps). film/d = 1920x1080, film/m = 608x1080 (phone framing baked in).
-// Timeline in vh of scroll (the section is 760vh desktop / 660vh phone; scroll range = height - 100vh):
-//   hold1, k1, hold2, iris, hold3, dim, rise, hold4, k2, hold5. Clips share what the fixed parts leave.
-// cam (desktop only): [zoom, shift toward the inline end as a share of the viewport width] per hold; it moves the
-// cup and the bean clear of the headline. The revealed edge melts into roast black.
-window.FILM = {
-  frames: 121,
-  vh: { d: 760, m: 660 },
-  hold: { d: 34, m: 30 }, iris: 60, dim: 25, rise: 25,
-  cam: { 1: [1, 0.12], 2: [1, 0], 3: [1, 0], 4: [1, 0], 5: [1, 0.1] },
-  dive: 1.35,             // k1: canvas scale peak, centred on the cup
-  spiral: { d: [0.52, 0.5], m: [0.5, 0.5] }, // iris centre on c2 (share of the picture box)
-  // k1's last frame vs the c2 still, measured (cv2 ECC): the frame shows c2 at scale s, shifted by (tx, ty) as a share of the frame.
-  // The c2 still is drawn with the same transform, so the 4K crossfade does not jump.
-  k1end: { s: 0.9952, tx: 0.00195, ty: 0.0038, x0m: 0.52 - 0.31640625 / 2, zwm: 0.31640625 },
-};
